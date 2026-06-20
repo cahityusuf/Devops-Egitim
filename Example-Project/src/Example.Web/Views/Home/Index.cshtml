@@ -1,0 +1,39 @@
+@model Example.Web.Models.BuildInfo
+@{
+    ViewData["Title"] = "Ana Sayfa";
+}
+
+<div class="text-center mb-4">
+    <h1 class="display-5">DevOps Kursu — Örnek MVC Uygulaması</h1>
+    <p class="lead text-muted">Bu sayfa, o an çalışan sürümün hangi build olduğunu gösterir.</p>
+</div>
+
+<div class="row justify-content-center">
+    <div class="col-md-8">
+        <div class="card shadow-sm">
+            <div class="card-header fw-bold">Çalışma Bilgisi (Build Info)</div>
+            <ul class="list-group list-group-flush">
+                <li class="list-group-item d-flex justify-content-between align-items-center">
+                    <span>Sürüm (Version)</span>
+                    <span class="badge bg-primary fs-6">@Model.Version</span>
+                </li>
+                <li class="list-group-item d-flex justify-content-between">
+                    <span>Ortam (Environment)</span>
+                    <span>@Model.Environment</span>
+                </li>
+                <li class="list-group-item d-flex justify-content-between">
+                    <span>Makine / Pod</span>
+                    <span>@Model.MachineName</span>
+                </li>
+                <li class="list-group-item d-flex justify-content-between">
+                    <span>Sunucu Saati (UTC)</span>
+                    <span>@Model.ServerTimeUtc.ToString("yyyy-MM-dd HH:mm:ss")</span>
+                </li>
+            </ul>
+        </div>
+        <p class="text-center text-muted mt-3">
+            Sürüm bilgisi <code>App__Version</code> ortam değişkeninden gelir; pipeline build numarasını buraya basar.
+            Sağlık kontrolü: <a href="/health">/health</a>
+        </p>
+    </div>
+</div>

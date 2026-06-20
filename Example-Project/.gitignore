@@ -1,0 +1,21 @@
+# .NET build çıktıları
+bin/
+obj/
+out/
+publish/
+
+# IDE
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+
+# Test sonuçları
+[Tt]est[Rr]esults/
+*.trx
+coverage*.xml
+
+# OS
+.DS_Store
+Thumbs.db

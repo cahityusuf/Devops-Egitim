@@ -1,0 +1,15 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: example-project
+  labels:
+    app: example-project
+spec:
+  # Demo için LoadBalancer; yerel/minikube'de NodePort veya 'kubectl port-forward' kullanılabilir.
+  type: LoadBalancer
+  selector:
+    app: example-project
+  ports:
+    - name: http
+      port: 80
+      targetPort: 8080

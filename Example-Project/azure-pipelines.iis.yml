@@ -1,0 +1,117 @@
+# DevOps Kursu — Windows IIS sunucusuna dağıtım pipeline'ı (container YOK).
+# Akış: Build & Test  ->  dotnet publish (Web Deploy zip)  ->  artifact
+#       ->  IIS sunucusunda (Environment VM kaynağı) site/app pool + Web Deploy
+#
+# ÖNKOŞULLAR (IIS sunucusunda):
+#   1) IIS rolü kurulu
+#   2) **ASP.NET Core Hosting Bundle** kurulu  (AspNetCoreModuleV2 — en kritik adım!)
+#   3) Sunucu, Azure DevOps'ta 'iis-prod' Environment'ına VM kaynağı olarak kayıtlı
+#      (Environments > New > Virtual machines > PowerShell kayıt script'i sunucuda çalıştırılır)
+#
+# Not: .NET Core kendi runtime'ını taşır -> App Pool 'No Managed Code' olmalı.
+
+trigger: none
+pr: none
+
+variables:
+  buildConfiguration: 'Release'
+  websiteName: 'ExampleProject'
+  appPoolName: 'ExampleProjectPool'
+  physicalPath: '%SystemDrive%\inetpub\wwwroot\ExampleProject'
+
+stages:
+  # ----------------------------------------------------------------------------
+  - stage: Build
+    displayName: 'Build · Test · Publish'
+    pool:
+      vmImage: windows-latest
+    jobs:
+      - job: BuildPublish
+        steps:
+          - task: UseDotNet@2
+            displayName: '.NET 8 SDK kur'
+            inputs:
+              packageType: 'sdk'
+              version: '8.0.x'
+
+          - task: DotNetCoreCLI@2
+            displayName: 'Restore'
+            inputs:
+              command: 'restore'
+              projects: '**/*.csproj'
+
+          - task: DotNetCoreCLI@2
+            displayName: 'Build'
+            inputs:
+              command: 'build'
+              projects: '**/*.csproj'
+              arguments: '--configuration $(buildConfiguration) --no-restore'
+
+          - task: DotNetCoreCLI@2
+            displayName: 'Test'
+            inputs:
+              command: 'test'
+              projects: '**/*Tests.csproj'
+              arguments: '--configuration $(buildConfiguration) --no-build'
+
+          # Web projesini publish et + zip'le (Web Deploy paketi)
+          - task: DotNetCoreCLI@2
+            displayName: 'Publish (Web Deploy zip)'
+            inputs:
+              command: 'publish'
+              publishWebProjects: true
+              zipAfterPublish: true
+              arguments: '--configuration $(buildConfiguration) --output $(Build.ArtifactStagingDirectory) --no-build'
+
+          - task: PublishPipelineArtifact@1
+            displayName: 'Paketi artifact yap'
+            inputs:
+              targetPath: '$(Build.ArtifactStagingDirectory)'
+              artifact: 'iis-package'
+
+  # ----------------------------------------------------------------------------
+  - stage: Deploy
+    displayName: 'IIS Deploy'
+    dependsOn: Build
+    condition: succeeded()
+    jobs:
+      - deployment: DeployIIS
+        # IIS sunucusu bu Environment'a VM kaynağı olarak kayıtlı; görevler ORADA çalışır.
+        environment:
+          name: 'iis-prod'
+          resourceType: VirtualMachine
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                # deployment job 'iis-package' artifact'ını otomatik indirir.
+
+                # 1) Web sitesi + App Pool'u oluştur/güncelle (No Managed Code)
+                - task: IISWebAppManagementOnMachineGroup@0
+                  displayName: 'IIS: site + app pool'
+                  inputs:
+                    enableIIS: true
+                    iISDeploymentType: 'IISWebsite'
+                    actionIISWebsite: 'CreateOrUpdateWebsite'
+                    websiteName: '$(websiteName)'
+                    websitePhysicalPath: '$(physicalPath)'
+                    websitePhysicalPathAuth: 'WebsiteUserPassThrough'
+                    addBinding: true
+                    protocol: 'http'
+                    iPAddress: 'All Unassigned'
+                    port: '80'
+                    createOrUpdateAppPoolForWebsite: true
+                    appPoolNameForWebsite: '$(appPoolName)'
+                    dotNetVersionForWebsite: 'No Managed Code'
+                    pipeLineModeForWebsite: 'Integrated'
+                    appPoolIdentityForWebsite: 'ApplicationPoolIdentity'
+
+                # 2) Web Deploy paketini siteye dağıt
+                - task: IISWebAppDeploymentOnMachineGroup@0
+                  displayName: 'IIS: Web Deploy'
+                  inputs:
+                    webSiteName: '$(websiteName)'
+                    package: '$(Pipeline.Workspace)/iis-package/**/*.zip'
+                    takeAppOfflineFlag: true            # app_offline.htm ile siteyi kilitler (dosya kilidi sorununu önler)
+                    removeAdditionalFilesFlag: true     # eski/artık dosyaları temizle
+                    xmlVariableSubstitution: true       # web.config / appsettings token değişimi (opsiyonel)

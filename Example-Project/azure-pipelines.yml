@@ -1,0 +1,113 @@
+# DevOps Kursu — Örnek MVC uygulaması için CI/CD pipeline'ı
+# Akış: Build & Test  ->  Docker image (build + push)  ->  Kubernetes deploy (onaylı)
+
+trigger:
+  branches:
+    include:
+      - main
+  paths:
+    exclude:
+      - README.md
+      - docs/*
+
+pr:
+  branches:
+    include:
+      - main
+
+pool:
+  vmImage: ubuntu-latest
+
+variables:
+  buildConfiguration: 'Release'
+  # Project Settings > Service connections altında tanımlı bağlantı adları:
+  dockerRegistryServiceConnection: 'cahityusuf-container'
+  kubernetesServiceConnection: 'k8s-cluster'
+  # <dockerhub-kullanici>/<repo>  -> namespace ZORUNLU (yoksa docker.io/library/... 'denied' verir)
+  imageRepository: 'cahityusuf/example-project'
+  tag: '$(Build.BuildId)'
+
+stages:
+  # ----------------------------------------------------------------------------
+  - stage: Build
+    displayName: 'Build · Test · Image'
+    jobs:
+      - job: BuildTestImage
+        steps:
+          - task: UseDotNet@2
+            displayName: '.NET 8 SDK kur'
+            inputs:
+              packageType: 'sdk'
+              version: '8.0.x'
+
+          - task: DotNetCoreCLI@2
+            displayName: 'Restore'
+            inputs:
+              command: 'restore'
+              projects: '**/*.csproj'
+
+          - task: DotNetCoreCLI@2
+            displayName: 'Build'
+            inputs:
+              command: 'build'
+              projects: '**/*.csproj'
+              arguments: '--configuration $(buildConfiguration) --no-restore'
+
+          - task: DotNetCoreCLI@2
+            displayName: 'Test'
+            inputs:
+              command: 'test'
+              projects: '**/*Tests.csproj'
+              arguments: '--configuration $(buildConfiguration) --no-build'
+
+          # build ve push'u AYRI yazıyoruz: build-arg geçebilmek için (buildAndPush arguments'ı yok sayar)
+          - task: Docker@2
+            displayName: 'Image build (sürüm enjekte)'
+            inputs:
+              containerRegistry: $(dockerRegistryServiceConnection)
+              repository: $(imageRepository)
+              command: 'build'
+              Dockerfile: 'Dockerfile'
+              buildContext: '$(Build.SourcesDirectory)'
+              tags: |
+                $(tag)
+                latest
+              arguments: '--build-arg APP_VERSION=$(tag)'
+
+          - task: Docker@2
+            displayName: 'Image push'
+            inputs:
+              containerRegistry: $(dockerRegistryServiceConnection)
+              repository: $(imageRepository)
+              command: 'push'
+              tags: |
+                $(tag)
+                latest
+
+  # ----------------------------------------------------------------------------
+  - stage: Deploy
+    displayName: 'Kubernetes Deploy'
+    dependsOn: Build
+    # Sadece main'e merge olunca ve önceki aşama başarılıysa
+    condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'))
+    jobs:
+      - deployment: DeployK8s
+        # 'Environment' üzerinden manuel onay (approval) kapısı eklenebilir.
+        environment: 'example-project-prod'
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                # deployment job'ları kaynağı otomatik checkout ETMEZ; manifestler için gerekli
+                - checkout: self
+                - task: KubernetesManifest@1
+                  displayName: 'Manifestleri uygula'
+                  inputs:
+                    action: 'deploy'
+                    kubernetesServiceConnection: $(kubernetesServiceConnection)
+                    namespace: 'example-project'
+                    manifests: |
+                      k8s/deployment.yaml
+                      k8s/service.yaml
+                    # deployment.yaml'daki image tag'ini bu build'in tag'i ile değiştirir
+                    containers: '$(imageRepository):$(tag)'

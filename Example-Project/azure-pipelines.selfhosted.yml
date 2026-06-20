@@ -1,0 +1,99 @@
+# DevOps Kursu — Environment (VM resource: master1) üzerinden DLL'leri Linux dizinine kopyalama.
+# Build: dotnet publish -> DLL artifact.  Deploy: linux-prod environment'ında master1'de kopyala.
+# (Docker YOK, IIS YOK — yalnız publish çıktısını hedef dizine bırakır.)
+#
+# ÖNKOŞUL: master1, Azure DevOps'ta 'linux-prod' environment'ına VM resource olarak kayıtlı (✓).
+
+trigger: none
+pr: none
+
+variables:
+  buildConfiguration: 'Release'
+  deployPath: '/var/www/example-app'
+
+stages:
+  # ----------------------------------------------------------------------------
+  - stage: Build
+    displayName: 'Build · Test · Publish'
+    pool:
+      vmImage: ubuntu-latest
+    jobs:
+      - job: BuildPublish
+        steps:
+          - task: UseDotNet@2
+            displayName: '.NET 8 SDK kur'
+            inputs:
+              packageType: 'sdk'
+              version: '8.0.x'
+
+          - task: DotNetCoreCLI@2
+            displayName: 'Restore'
+            inputs:
+              command: 'restore'
+              projects: '**/*.csproj'
+
+          - task: DotNetCoreCLI@2
+            displayName: 'Build'
+            inputs:
+              command: 'build'
+              projects: '**/*.csproj'
+              arguments: '--configuration $(buildConfiguration) --no-restore'
+
+          - task: DotNetCoreCLI@2
+            displayName: 'Test'
+            inputs:
+              command: 'test'
+              projects: '**/*Tests.csproj'
+              arguments: '--configuration $(buildConfiguration) --no-build'
+
+          # Web projesini publish et (zip'siz düz klasör -> DLL'ler)
+          - task: DotNetCoreCLI@2
+            displayName: 'Publish (DLL klasörü)'
+            inputs:
+              command: 'publish'
+              projects: 'src/Example.Web/Example.Web.csproj'
+              publishWebProjects: false
+              zipAfterPublish: false
+              modifyOutputPath: false
+              arguments: '--configuration $(buildConfiguration) --output $(Build.ArtifactStagingDirectory)/app --no-build'
+
+          - task: PublishPipelineArtifact@1
+            displayName: 'DLL''leri artifact yap'
+            inputs:
+              targetPath: '$(Build.ArtifactStagingDirectory)/app'
+              artifact: 'app'
+
+  # ----------------------------------------------------------------------------
+  - stage: Deploy
+    displayName: 'Deploy to linux-prod (DLL kopyala)'
+    dependsOn: Build
+    condition: succeeded()
+    jobs:
+      - deployment: DeployLinux
+        # İş, linux-prod environment'ındaki master1 üzerinde YEREL çalışır
+        environment:
+          name: linux-prod
+          resourceType: VirtualMachine
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                # deployment job 'app' artifact'ını otomatik indirir ($(Pipeline.Workspace)/app)
+                - download: current
+                  artifact: app
+
+                - bash: |
+                    set -e
+                    mkdir -p "$(deployPath)"
+                    rm -rf "$(deployPath)"/*
+                    cp -r "$(Pipeline.Workspace)/app/." "$(deployPath)/"
+                    echo ">> DLL'ler $(deployPath) icine kopyalandi:"
+                    ls -la "$(deployPath)" | head -20
+                  displayName: 'DLL''leri Linux dizinine kopyala'
+
+                # --- (Opsiyonel) kopyaladıktan sonra çalıştır: systemd servisi kuruluysa aç ---
+                # - bash: |
+                #     echo "App__Version=$(Build.BuildId)" > "$(deployPath)/app.env"
+                #     systemctl restart example-app
+                #     curl -fsS http://localhost:5000/health
+                #   displayName: 'Servisi yeniden başlat'

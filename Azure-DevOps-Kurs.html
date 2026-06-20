@@ -1,0 +1,631 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<title>Azure DevOps Pipelines ile CI/CD — Eğitmen Dokümanı</title>
+<style>
+@page { size: A4; margin: 18mm 16mm; }
+@page :first { margin: 0; }
+* { box-sizing: border-box; }
+body {
+  font-family: -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  font-size: 10.5pt; line-height: 1.55; color: #1f2933; margin: 0;
+}
+h1, h2, h3, h4 { color: #0b3a66; line-height: 1.25; }
+h2 { font-size: 16pt; border-bottom: 2px solid #0078d4; padding-bottom: 4px; margin-top: 4px; }
+h3 { font-size: 12.5pt; color: #0078d4; }
+h4 { font-size: 11pt; }
+a { color: #0078d4; text-decoration: none; }
+p { margin: 7px 0; }
+code {
+  font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+  font-size: 9pt; background: #eef1f5; padding: 1px 4px; border-radius: 3px; color: #b5145c;
+}
+pre {
+  background: #f6f8fa; border: 1px solid #e1e4e8; border-left: 3px solid #0078d4;
+  border-radius: 4px; padding: 10px 12px; font-size: 8.6pt; line-height: 1.45;
+  white-space: pre-wrap; word-break: break-word; page-break-inside: avoid;
+}
+pre code { background: none; padding: 0; color: #24292e; font-size: inherit; }
+table { border-collapse: collapse; width: 100%; font-size: 9.5pt; margin: 10px 0; page-break-inside: avoid; }
+th, td { border: 1px solid #d0d7de; padding: 6px 9px; text-align: left; vertical-align: top; }
+th { background: #0078d4; color: #fff; }
+tr:nth-child(even) td { background: #f6f8fa; }
+blockquote {
+  border-left: 4px solid #f0ad4e; background: #fff8ec; margin: 10px 0;
+  padding: 8px 14px; color: #6b4e16;
+}
+ul, ol { margin: 8px 0; padding-left: 22px; }
+li { margin: 3px 0; }
+.page-break { page-break-before: always; }
+.cover {
+  height: 297mm; display: flex; flex-direction: column; justify-content: center;
+  align-items: center; text-align: center; padding: 0 24mm;
+  background: linear-gradient(160deg, #0b3a66 0%, #0078d4 100%); color: #fff;
+}
+.cover h1 { color: #fff; font-size: 32pt; margin: 0 0 6px; }
+.cover h3 { color: #cfe6ff; font-weight: 500; margin: 0; }
+.cover-sub { max-width: 140mm; margin: 28px auto; font-size: 12.5pt; color: #eaf4ff; line-height: 1.6; }
+.cover-sub strong { color: #fff; }
+.cover-meta { margin-top: 36px; color: #bcd9f5; font-size: 10pt; }
+.cover code { background: rgba(255,255,255,.15); color: #fff; }
+.exercise {
+  background: #fff8ec; border: 1px solid #f0c674; border-left: 4px solid #e8910c;
+  border-radius: 6px; padding: 2px 16px 10px; margin: 14px 0; page-break-inside: avoid;
+}
+.exercise h3 { color: #b5670a; }
+</style>
+</head>
+<body>
+<div class="cover">
+<h1>Azure DevOps Pipelines ile CI/CD</h1>
+<h3>Eğitmen Dokümanı · Uygulamalı Kurs</h3>
+<p class="cover-sub">Tek bir ASP.NET Core MVC uygulamasını <strong>kod → build → test → Docker image → registry → Kubernetes</strong> zincirinden geçirerek CI/CD'nin tüm yapı taşlarını öğretir.</p>
+<p class="cover-meta">Örnek proje: <code>Example-Project</code> · .NET 8 (LTS) · Docker · Kubernetes</p>
+</div>
+<div class="page-break"></div>
+
+<h2>İçindekiler</h2>
+<ol>
+<li>Kurs Hakkında ve Pedagojik Yaklaşım</li>
+<li>Modül 1 — CI/CD Temelleri</li>
+<li>Modül 2 — YAML Pipeline Anatomisi</li>
+<li>Modül 3 — Docker ve Container Registry</li>
+<li>Modül 4 — Sırlar (Secrets) ve Güvenlik</li>
+<li>Modül 5 — Çok Aşamalı (Multi-stage) Pipeline</li>
+<li>Modül 6 — Kubernetes'e Deploy</li>
+<li>Modül 7 — Tekrar Kullanım, Cache, Matrix</li>
+<li>Capstone Projesi</li>
+<li>Örnek Proje Referansı</li>
+<li>Ek A — "denied" Hatası Vaka Çalışması</li>
+</ol>
+<div class="page-break"></div>
+
+<h2>1. Kurs Hakkında ve Pedagojik Yaklaşım</h2>
+<p>Bu kurs, CI/CD'yi soyut anlatım yerine <strong>tek bir gerçek uygulama</strong> üzerinden öğretir. Öğrenci her modülde aynı projeyi (<code>Example-Project</code>) biraz daha büyütür; kurs sonunda elinde production'a benzeyen, uçtan uca otomatik bir pipeline olur.</p>
+<p><strong>Altın kural — "bozuk → düzelt":</strong> Her modülde, çözümü vermeden önce öğrenciye bilerek bozuk bir pipeline verilir. Öğrenci log'u okur, kök nedeni bulur, düzeltir. CI/CD'de asıl beceri yeşil tik almak değil, <strong>hata ayıklamaktır.</strong></p>
+<blockquote>
+<p><strong>Eğitmen notu:</strong> Bu dokümandaki her modül şu kalıbı izler: <em>Senaryo → Çalışan Örnek → Anlatım Noktaları → Bozuk-Düzelt Alıştırması.</em> Alıştırmaların cevap anahtarı her bölümün sonundadır.</p>
+</blockquote>
+<div class="page-break"></div>
+
+<h2>2. Modül 1 — CI/CD Temelleri</h2>
+<p><strong>Amaç:</strong> "Neden pipeline?" sorusunu cevaplamak.</p>
+<ul>
+<li><strong>CI/CD nedir, neyi çözer:</strong> Manuel build/deploy'un acıları (insan hatası, "benim makinemde çalışıyordu", yavaş geri bildirim).</li>
+<li><strong>Azure DevOps'un 5 bileşeni:</strong> Boards / Repos / <strong>Pipelines</strong> / Artifacts / Test Plans.</li>
+<li><strong>Agent kavramı:</strong> Microsoft-hosted (<code>vmImage: ubuntu-latest</code>) vs self-hosted fark.</li>
+<li><strong>Lab:</strong> Boş bir repoya ilk "Hello World" pipeline'ı bağlamak.</li>
+</ul>
+<pre><code class="language-yaml">trigger:
+  - main
+
+pool:
+  vmImage: ubuntu-latest
+
+steps:
+  - script: echo &quot;Merhaba CI/CD&quot;
+    displayName: 'İlk adım'
+</code></pre>
+<div class="page-break"></div>
+
+<h2>3. Modül 2 — YAML Pipeline Anatomisi</h2>
+<p><strong>Senaryo:</strong> "Pipeline'ın iskeletini tanıyalım — ne zaman, nerede, ne çalışır?"</p>
+<h3>Çalışan örnek</h3>
+<pre><code class="language-yaml"># Ne zaman çalışır?
+trigger:
+  branches:
+    include:
+      - main
+      - release/*
+  paths:
+    include:
+      - src/*          # sadece kod değişince
+    exclude:
+      - docs/*         # döküman değişince boşuna çalışma
+      - README.md
+
+# Pull request açılınca da çalışsın
+pr:
+  branches:
+    include:
+      - main
+
+# Nerede çalışır?
+pool:
+  vmImage: ubuntu-latest
+
+# Tekrar eden değerler tek yerden
+variables:
+  buildConfiguration: 'Release'
+  imageName: 'example-project'
+
+# Ne çalışır?
+steps:
+  - script: echo &quot;Build #$(Build.BuildId) — branch: $(Build.SourceBranchName)&quot;
+    displayName: 'Ortam bilgisi'
+
+  - script: |
+      echo &quot;Yapılandırma: $(buildConfiguration)&quot;
+      echo &quot;Image adı   : $(imageName)&quot;
+    displayName: 'Değişkenleri yazdır'
+</code></pre>
+<h3>Anlatım noktaları</h3>
+<ul>
+<li><strong>3 soru = 3 anahtar:</strong> <code>trigger</code> (ne zaman) → <code>pool</code> (nerede) → <code>steps</code> (ne).</li>
+<li><strong>İki tür değişken:</strong> hazır olanlar (<code>$(Build.BuildId)</code>, <code>$(Build.SourceBranchName)</code>) ve senin tanımladıkların (<code>$(imageName)</code>).</li>
+<li><code>paths</code> filtresi neden önemli: dökümana her dokunuşta build başlatmak para/zaman israfı.</li>
+<li><code>displayName</code> her step'e yazılmalı → log okunabilirliği.</li>
+<li><code>script: |</code> çok satırlı komut, <code>script:</code> tek satır.</li>
+</ul>
+<div class="exercise">
+<h3>🔧 Bozuk → Düzelt</h3>
+<p><strong>Problem:</strong> "Bu pipeline README değişince bile çalışıyor, build dakikalarımız bitiyor. Neden?"</p>
+<pre><code class="language-yaml">trigger:
+  branches:
+    include:
+      - main
+# paths filtresi YOK → her dosya değişikliği tetikliyor
+</code></pre>
+<p><strong>Çözüm:</strong> <code>paths.exclude</code> bloğunu ekleyip dökümanları kapsam dışına almak. Öğrenci "tetiklenme kapsamı" kavramını yaşayarak öğrenir.</p>
+</div>
+<div class="page-break"></div>
+
+<h2>4. Modül 3 — Docker ve Container Registry</h2>
+<p><strong>Senaryo:</strong> "İmajımızı build edip Docker Hub'a yollayalım." Bu modülün yıldızı <code>denied</code> hatasıdır.</p>
+<h3>Çalışan örnek</h3>
+<pre><code class="language-yaml">trigger:
+  - main
+
+pool:
+  vmImage: ubuntu-latest
+
+variables:
+  dockerRegistryServiceConnection: 'cahityusuf-container'
+  imageRepository: 'cahityusuf/example-project'   # &lt;-- namespace/repo
+  tag: '$(Build.BuildId)'
+
+steps:
+  - task: Docker@2
+    displayName: 'Build ve Push (tek task)'
+    inputs:
+      containerRegistry: $(dockerRegistryServiceConnection)
+      repository: $(imageRepository)
+      command: 'buildAndPush'
+      Dockerfile: '**/Dockerfile'
+      tags: |
+        $(tag)
+        latest
+</code></pre>
+<h3>Anlatım noktaları</h3>
+<ul>
+<li><strong>İmaj adının anatomisi:</strong> <code>registry / namespace / repo : tag</code> → <code>docker.io/cahityusuf/example-project:42</code>.</li>
+<li><strong><code>library/</code> tuzağı:</strong> namespace yazmazsan Docker <code>library/</code> (resmi imajlar) varsayar → yetkin yok.</li>
+<li><code>buildAndPush</code> = <code>build</code> + <code>push</code> tek adımda; ayrı yazmak ne zaman gerekir (arada test/scan veya build-arg varsa).</li>
+<li><strong>Tag stratejisi:</strong> <code>latest</code> tek başına neden tehlikeli (hangi sürüm prod'da belli değil) → <code>$(Build.BuildId)</code> veya commit SHA ile izlenebilirlik.</li>
+<li>Service connection = registry kimlik doğrulaması (PAT burada devreye girer).</li>
+</ul>
+<div class="exercise">
+<h3>🔧 Bozuk → Düzelt (altın alıştırma)</h3>
+<p><strong>Problem:</strong> Öğrenciye bilerek bu hatalı satır verilir, çalıştırılır, log okutulur:</p>
+<pre><code class="language-yaml">    repository: 'example-project'   # namespace eksik!
+</code></pre>
+<p>Log çıktısı:</p>
+<pre><code class="language-text">The push refers to repository [docker.io/library/example-project]
+denied: requested access to the resource is denied
+</code></pre>
+<p><strong>Sınıfa sor:</strong> "İmaj neden <code>library/</code>'ye gitti? <code>denied</code> neyin sonucu?"</p>
+<p><strong>Çözüm:</strong> <code>repository: 'cahityusuf/example-project'</code>. Logdan kök-neden bulma refleksi kazandırır.</p>
+</div>
+<div class="page-break"></div>
+
+<h2>5. Modül 4 — Sırlar (Secrets) ve Güvenlik</h2>
+<p><strong>Senaryo:</strong> "Şifreyi YAML'a yazmak neden felaket? Doğrusu nasıl?"</p>
+<h3>Çalışan örnek</h3>
+<pre><code class="language-yaml">variables:
+  - group: 'docker-credentials'          # Pipelines &gt; Library'de tanımlı grup
+  - name: imageRepository
+    value: 'cahityusuf/example-project'
+
+steps:
+  - script: |
+      echo &quot;Kullanıcı: $(dockerUser)&quot;
+      echo &quot;Şifre    : $(dockerPassword)&quot;   # secret olduğu için log'da *** çıkar
+    displayName: 'Secret maskeleme demosu'
+</code></pre>
+<p>Daha ileri — <strong>Azure Key Vault</strong>'tan çekme:</p>
+<pre><code class="language-yaml">steps:
+  - task: AzureKeyVault@2
+    inputs:
+      azureSubscription: 'azure-aboneligim'
+      KeyVaultName: 'kurs-keyvault'
+      SecretsFilter: 'dockerPassword'
+</code></pre>
+<h3>Anlatım noktaları</h3>
+<ul>
+<li><strong>Secret variable</strong> işaretlenince Azure log'da otomatik <code>***</code> maskeler — canlı göster.</li>
+<li><strong>Variable group vs Key Vault:</strong> küçük ekip vs kurumsal/rotasyonlu sırlar.</li>
+<li><strong>Minimum yetki ilkesi:</strong> PAT'a sadece gereken scope (örneğimizde Read &amp; Write yeterli, admin değil).</li>
+<li><strong>Asla</strong> sırrı komut satırı argümanı olarak verme (process listesinde / log'da sızar).</li>
+</ul>
+<div class="exercise">
+<h3>🔧 Bozuk → Düzelt</h3>
+<p><strong>Problem:</strong> "Güvenlik taraması pipeline'da düz şifre buldu."</p>
+<pre><code class="language-yaml">variables:
+  dockerPassword: 'P@ssw0rd123'   # düz metin, repo'da herkese açık!
+</code></pre>
+<p><strong>Çözüm:</strong> Değeri sil, <code>- group: 'docker-credentials'</code> ile secret gruba taşı. Bonus tartışma: bu şifre git geçmişine girdiyse ne yapmalı? (rotate et).</p>
+</div>
+<div class="page-break"></div>
+
+<h2>6. Modül 5 — Çok Aşamalı (Multi-stage) Pipeline</h2>
+<p><strong>Senaryo:</strong> "Profesyonel akış: Build → Test → Deploy, her aşama bir öncekine bağlı."</p>
+<h3>Çalışan örnek</h3>
+<pre><code class="language-yaml">trigger:
+  - main
+
+pool:
+  vmImage: ubuntu-latest
+
+variables:
+  imageRepository: 'cahityusuf/example-project'
+  tag: '$(Build.BuildId)'
+
+stages:
+  - stage: Build
+    displayName: 'İmajı üret'
+    jobs:
+      - job: BuildJob
+        steps:
+          - task: Docker@2
+            inputs:
+              containerRegistry: 'cahityusuf-container'
+              repository: $(imageRepository)
+              command: 'buildAndPush'
+              Dockerfile: '**/Dockerfile'
+              tags: $(tag)
+
+  - stage: Test
+    displayName: 'Testleri çalıştır'
+    dependsOn: Build
+    jobs:
+      - job: TestJob
+        steps:
+          - script: echo &quot;Birim testleri çalışıyor...&quot;
+            displayName: 'Testler'
+
+  - stage: Deploy
+    displayName: 'Yayına al'
+    dependsOn: Test
+    condition: succeeded()      # testler geçtiyse
+    jobs:
+      - deployment: DeployJob
+        environment: 'production'
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - script: echo &quot;$(imageRepository):$(tag) deploy ediliyor&quot;
+                  displayName: 'Deploy'
+</code></pre>
+<h3>Anlatım noktaları</h3>
+<ul>
+<li><strong>Hiyerarşi:</strong> <code>stages → jobs → steps</code> (görsel bir piramit çiz).</li>
+<li><code>dependsOn</code> ile sıralama; olmazsa aşamalar <strong>paralel</strong> çalışır.</li>
+<li><code>condition: succeeded()</code> → kalite kapısı; test düşerse deploy olmaz.</li>
+<li><code>deployment</code> job'u, normal <code>job</code>'dan farkı: <code>environment</code> + deploy stratejisi (<code>runOnce</code>, ileride <code>canary</code>/<code>rolling</code>).</li>
+<li>Aşamalar arası dosya taşıma → publish/download artifact (kısaca tanıt).</li>
+</ul>
+<div class="exercise">
+<h3>🔧 Bozuk → Düzelt</h3>
+<p><strong>Problem:</strong> "Testler kırmızı ama yine de prod'a deploy oldu!"</p>
+<pre><code class="language-yaml">  - stage: Deploy
+    dependsOn: Test
+    condition: always()    # her durumda çalışır — TEHLİKE
+</code></pre>
+<p><strong>Çözüm:</strong> <code>condition: succeeded()</code>. "always() ne zaman gerçekten gerekir?" diye tartıştır (örn. her zaman çalışacak temizlik/raporlama aşaması).</p>
+</div>
+<div class="page-break"></div>
+
+<h2>7. Modül 6 — Kubernetes'e Deploy</h2>
+<p><strong>Senaryo:</strong> "<code>example-project</code> imajını gerçek bir cluster'a indirelim, onaylı (approval) kapıyla."</p>
+<h3>Manifest (<code>k8s/deployment.yaml</code>)</h3>
+<pre><code class="language-yaml">apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: example-project
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: example-project
+  template:
+    metadata:
+      labels:
+        app: example-project
+    spec:
+      containers:
+        - name: web
+          image: cahityusuf/example-project   # tag pipeline'da basılacak
+          ports:
+            - containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8080
+</code></pre>
+<h3>Deploy aşaması</h3>
+<pre><code class="language-yaml">  - stage: Deploy
+    dependsOn: Test
+    condition: succeeded()
+    jobs:
+      - deployment: DeployToK8s
+        environment: 'example-project-prod'   # onay buraya bağlanır
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - checkout: self
+                - task: KubernetesManifest@1
+                  displayName: 'Cluster’a uygula'
+                  inputs:
+                    action: 'deploy'
+                    kubernetesServiceConnection: 'k8s-cluster'
+                    namespace: 'example-project'
+                    manifests: 'k8s/deployment.yaml'
+                    containers: 'cahityusuf/example-project:$(tag)'   # doğru tag enjekte
+</code></pre>
+<h3>Anlatım noktaları</h3>
+<ul>
+<li><strong>Kubernetes service connection</strong> = cluster'a kimlik doğrulama (kubeconfig / service account).</li>
+<li><code>containers:</code> input'u manifest'teki imajın tag'ini <strong>pipeline'daki <code>$(tag)</code> ile değiştirir</strong> — image-substitution kavramı.</li>
+<li><strong>Environment + Approval:</strong> <code>Environments &gt; production &gt; Approvals</code> ile manuel onay kapısı; deploy bekler.</li>
+<li><code>/health</code> probe'u (örnek projedeki <code>HealthController</code>) ile cluster pod'un sağlığını anlar.</li>
+</ul>
+<div class="exercise">
+<h3>🔧 Bozuk → Düzelt (çok gerçekçi bug)</h3>
+<p><strong>Problem:</strong> "Deploy yeşil ama cluster hâlâ eski sürümü çalıştırıyor."</p>
+<p>Pipeline <code>:$(Build.BuildId)</code> push ediyor ama manifest <code>image: ...:latest</code> sabit ve <code>containers:</code> enjeksiyonu unutulmuş → cluster eski <code>latest</code>'i çekiyor.</p>
+<p><strong>Çözüm:</strong> <code>containers: 'cahityusuf/example-project:$(tag)'</code> ekle. Örnek projenin ana sayfasındaki <strong>sürüm rozeti</strong> sayesinde hangi sürümün yayında olduğu gözle görülür.</p>
+</div>
+<div class="page-break"></div>
+
+<h2>8. Modül 7 — Tekrar Kullanım, Cache, Matrix</h2>
+<p><strong>Senaryo:</strong> "Aynı YAML'ı kopyala-yapıştır etmeyi bırak — şablonla, hızlandır, çoğalt."</p>
+<h3>1) Reusable template (<code>templates/docker-build.yml</code>)</h3>
+<pre><code class="language-yaml">parameters:
+  - name: repository
+    type: string
+  - name: tag
+    type: string
+    default: '$(Build.BuildId)'
+
+steps:
+  - task: Docker@2
+    inputs:
+      containerRegistry: 'cahityusuf-container'
+      repository: ${{ parameters.repository }}
+      command: 'buildAndPush'
+      Dockerfile: '**/Dockerfile'
+      tags: ${{ parameters.tag }}
+</code></pre>
+<p>Ana pipeline şablonu çağırır:</p>
+<pre><code class="language-yaml">steps:
+  - template: templates/docker-build.yml
+    parameters:
+      repository: 'cahityusuf/example-project'
+</code></pre>
+<h3>2) Cache (bağımlılıkları yeniden indirme)</h3>
+<pre><code class="language-yaml">  - task: Cache@2
+    inputs:
+      key: 'nuget | &quot;$(Agent.OS)&quot; | **/*.csproj'
+      path: '$(NUGET_PACKAGES)'
+    displayName: 'NuGet cache'
+</code></pre>
+<h3>3) Matrix (tek pipeline, çoklu sürüm)</h3>
+<pre><code class="language-yaml">  - job: Test
+    strategy:
+      matrix:
+        net8:
+          sdkVersion: '8.0.x'
+        net9:
+          sdkVersion: '9.0.x'
+    steps:
+      - script: echo &quot;.NET $(sdkVersion) ile test&quot;
+</code></pre>
+<h3>Anlatım noktaları</h3>
+<ul>
+<li><strong>İki söz dizimi farkı (kritik):</strong></li>
+<li><code>${{ parameters.x }}</code> → <strong>derleme zamanı</strong> (pipeline başlamadan çözülür; şablon/parametre).</li>
+<li><code>$(variable)</code> → <strong>çalışma zamanı</strong> (agent çalışırken çözülür).</li>
+<li>Template = DRY; 10 mikroservis aynı build mantığını paylaşır.</li>
+<li>Cache = build süresini dakikalardan saniyelere indirir.</li>
+<li>Matrix = aynı işi paralel varyasyonlarla.</li>
+</ul>
+<div class="exercise">
+<h3>🔧 Bozuk → Düzelt</h3>
+<p><strong>Problem:</strong> "Template parametresi bir türlü yerine geçmiyor, <code>${{ parameters.repository }}</code> düz metin gibi davranıyor."</p>
+<pre><code class="language-yaml">      repository: $(parameters.repository)   # YANLIŞ söz dizimi
+</code></pre>
+<p><strong>Çözüm:</strong> <code>${{ parameters.repository }}</code>. Derleme-zamanı vs çalışma-zamanı ifadelerini somutlaştırır (kursun en sık karıştırılan konusu).</p>
+</div>
+<div class="page-break"></div>
+
+<h2>9. Capstone Projesi</h2>
+<p><strong>Tek cümlelik hedef:</strong> <em>"Bir uygulamayı Repos'tan → build → test → Docker image → registry → Kubernetes'e otomatik deploy et, üstüne manuel onay kapısı koy."</em></p>
+<p>Bu, Modül 3–7'nin hepsini tek pipeline'da birleştirir:</p>
+<table>
+<thead>
+<tr>
+<th>Adım</th>
+<th>Modül</th>
+<th>Çıktı</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Build &amp; test</td>
+<td>M5</td>
+<td>yeşil testler</td>
+</tr>
+<tr>
+<td>Image build + push (sürüm enjekte)</td>
+<td>M3, M7</td>
+<td>registry'de <code>:buildId</code> imajı</td>
+</tr>
+<tr>
+<td>Secret'tan auth</td>
+<td>M4</td>
+<td>maskeli kimlik bilgisi</td>
+</tr>
+<tr>
+<td>K8s deploy + onay</td>
+<td>M6</td>
+<td>cluster'da yeni sürüm</td>
+</tr>
+<tr>
+<td>Template ile sadeleştirme</td>
+<td>M7</td>
+<td>tekrar kullanılır yapı</td>
+</tr>
+</tbody>
+</table>
+<p>Öğrenci kursu bitirince elinde production'a benzeyen, uçtan uca otomatik bir pipeline olur.</p>
+<div class="page-break"></div>
+
+<h2>10. Örnek Proje Referansı</h2>
+<p>Kurs boyunca kullanılan <code>Example-Project</code>, deploy edilen <strong>sürümü ekranda gösteren</strong> küçük bir ASP.NET Core MVC uygulamasıdır. Bu sayede her deploy sonrası "doğru sürüm mü yayında?" sorusu gözle doğrulanabilir.</p>
+<h3>Proje yapısı</h3>
+<pre><code class="language-text">Example-Project/
+├── ExampleProject.sln
+├── Dockerfile                 # Çok aşamalı (multi-stage) build
+├── .dockerignore  .gitignore
+├── azure-pipelines.yml        # Build · Test · Image · K8s deploy
+├── k8s/
+│   ├── deployment.yaml        # 2 replica + /health probe + resource limit
+│   └── service.yaml           # LoadBalancer (80 -&gt; 8080)
+├── src/Example.Web/           # MVC uygulaması
+│   ├── Controllers/HomeController.cs    # Index -&gt; BuildInfo gösterir
+│   ├── Controllers/HealthController.cs  # GET /health (k8s probe + JSON)
+│   ├── Services/BuildInfoProvider.cs    # Sürüm çözümleme (test edilen mantık)
+│   ├── Models/BuildInfo.cs
+│   └── Views/Home/Index.cshtml
+└── tests/Example.Tests/                 # xUnit birim testleri
+    └── BuildInfoProviderTests.cs
+</code></pre>
+<h3>Çok aşamalı Dockerfile</h3>
+<pre><code class="language-dockerfile"># ---- 1. Aşama: Build (SDK imajı) ----
+FROM mcr.microsoft.com/dotnet/sdk:8.0 AS build
+WORKDIR /src
+COPY [&quot;src/Example.Web/Example.Web.csproj&quot;, &quot;src/Example.Web/&quot;]
+RUN dotnet restore &quot;src/Example.Web/Example.Web.csproj&quot;
+COPY . .
+RUN dotnet publish &quot;src/Example.Web/Example.Web.csproj&quot; \
+    -c Release -o /app/publish /p:UseAppHost=false
+
+# ---- 2. Aşama: Runtime (ince aspnet imajı) ----
+FROM mcr.microsoft.com/dotnet/aspnet:8.0 AS final
+WORKDIR /app
+ARG APP_VERSION=local-dev
+ENV App__Version=$APP_VERSION
+ENV ASPNETCORE_URLS=http://+:8080
+EXPOSE 8080
+COPY --from=build /app/publish .
+ENTRYPOINT [&quot;dotnet&quot;, &quot;Example.Web.dll&quot;]
+</code></pre>
+<h3>Yerelde çalıştırma</h3>
+<pre><code class="language-bash">dotnet build
+dotnet test
+dotnet run --project src/Example.Web
+
+# Sürümü elle vererek dene:
+App__Version=manuel-1 dotnet run --project src/Example.Web
+</code></pre>
+<h3>Docker</h3>
+<pre><code class="language-bash">docker build -t example-project:1 --build-arg APP_VERSION=1 .
+docker run -p 8080:8080 example-project:1
+# http://localhost:8080        -&gt; Version &quot;1&quot;
+# http://localhost:8080/health -&gt; {&quot;status&quot;:&quot;healthy&quot;,&quot;version&quot;:&quot;1&quot;,...}
+</code></pre>
+<h3>Kubernetes</h3>
+<pre><code class="language-bash">kubectl create namespace example-project
+kubectl apply -n example-project -f k8s/
+kubectl rollout status -n example-project deployment/example-project
+</code></pre>
+<h3>Kurs modülleriyle eşleşme</h3>
+<table>
+<thead>
+<tr>
+<th>Modül</th>
+<th>Bu projede nerede</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>M2 — YAML Anatomisi</strong></td>
+<td><code>azure-pipelines.yml</code> trigger / pool / variables / stages</td>
+</tr>
+<tr>
+<td><strong>M3 — Docker &amp; Registry</strong></td>
+<td><code>Dockerfile</code> (multi-stage, build-arg), <code>build</code>+<code>push</code>, <code>denied</code> tuzağı</td>
+</tr>
+<tr>
+<td><strong>M4 — Secrets</strong></td>
+<td>service connection; <code>imageRepository</code> namespace; PAT scope</td>
+</tr>
+<tr>
+<td><strong>M5 — Multi-stage</strong></td>
+<td><code>Build</code> → <code>Deploy</code> aşamaları, <code>dependsOn</code> + <code>condition</code> test gate</td>
+</tr>
+<tr>
+<td><strong>M6 — Kubernetes</strong></td>
+<td><code>k8s/*</code>, image substitution, Environment approval, sürüm doğrulama</td>
+</tr>
+<tr>
+<td><strong>M7 — İleri</strong></td>
+<td>restore katman cache'i, <code>containers</code> substitution, build-arg sürüm enjekte</td>
+</tr>
+</tbody>
+</table>
+<h3>Önerilen "bozuk → düzelt" alıştırmaları</h3>
+<ol>
+<li><code>imageRepository</code>'den namespace'i sil → <code>denied</code> hatasını logdan okut → düzelt. (M3)</li>
+<li><code>Deploy</code> aşamasının <code>condition</code>'ını <code>always()</code> yap → test kırıkken bile deploy olduğunu göster → <code>succeeded()</code>'a çevir. (M5)</li>
+<li>Pipeline <code>$(tag)</code> push ederken manifest'te <code>image: ...:latest</code> sabit bırak ve <code>containers</code> substitution'ı kaldır → eski sürümün yayında kaldığını ana sayfadan göster → substitution'ı geri ekle. (M6)</li>
+</ol>
+<div class="page-break"></div>
+
+<h2>11. Ek A — "denied" Hatası Vaka Çalışması</h2>
+<p>Bu, kursun en öğretici gerçek olayıdır. Öğrenciye önce hatayı yaşatın, sonra çözdürün.</p>
+<h3>Belirti</h3>
+<p>Azure DevOps build log'unda Docker push task'ı kırmızı:</p>
+<pre><code class="language-text">The push refers to repository [docker.io/library/k8s-playground]
+d32d2ad83c41: Preparing
+...
+denied: requested access to the resource is denied
+##[error]denied: requested access to the resource is denied
+##[error]The process '/usr/bin/docker' failed with exit code 1
+</code></pre>
+<h3>Kök neden</h3>
+<p>Pipeline'da repository adı <strong>namespace içermiyordu:</strong></p>
+<pre><code class="language-yaml">repository: 'k8s-playground'   # namespace yok
+</code></pre>
+<p>Namespace olmayınca Docker imajı <code>docker.io/library/k8s-playground</code> olarak yorumlar. <code>library/</code> namespace'i <strong>yalnızca Docker'ın resmi (official) imajlarına</strong> ayrılmıştır — oraya push yetkisi yoktur, dolayısıyla <code>denied</code>.</p>
+<blockquote>
+<p><strong>Önemli:</strong> PAT (Personal Access Token) Read &amp; Write yetkisinde olsa ve servis bağlantısı doğru kurulmuş olsa bile bu hata alınır. Sorun kimlik doğrulama değil, <strong>hedef adres</strong>tir.</p>
+</blockquote>
+<h3>Çözüm</h3>
+<p>Repository adının başına Docker Hub kullanıcı adını ekle:</p>
+<pre><code class="language-yaml">repository: 'cahityusuf/k8s-playground'   # &lt;kullanıcı&gt;/&lt;repo&gt;
+</code></pre>
+<h3>Sınıfta canlı gösterim</h3>
+<pre><code class="language-bash">docker tag example-project:test example-project:test          # namespace yok
+docker push example-project:test                              # -&gt; denied
+
+docker tag example-project:test cahityusuf/example-project:test   # namespace var
+docker push cahityusuf/example-project:test                   # -&gt; başarılı (login sonrası)
+</code></pre>
+<h3>Çıkarılacak ders</h3>
+<p>CI/CD'de yeşil tik almak değil, <strong>log okumak</strong> esastır. <code>denied</code> kelimesi "yetki yok" gibi görünse de gerçek neden çoğu zaman <strong>yanlış hedef adres</strong>tir. Öğrenciye log'un son 5 satırını okumayı, hata mesajının hemen üstündeki <code>The push refers to repository [...]</code> satırını yakalamayı öğretin.</p>
+</body>
+</html>

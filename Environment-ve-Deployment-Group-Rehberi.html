@@ -1,0 +1,487 @@
+<!DOCTYPE html>
+<html lang="tr"><head><meta charset="utf-8"><title>Environment-ve-Deployment-Group-Rehberi</title>
+<style>
+@page { size: A4; margin: 18mm 16mm; }
+@page :first { margin: 0; }
+* { box-sizing: border-box; }
+body {
+  font-family: -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  font-size: 10.5pt; line-height: 1.55; color: #1f2933; margin: 0;
+}
+h1, h2, h3, h4 { color: #0b3a66; line-height: 1.25; }
+h2 { font-size: 16pt; border-bottom: 2px solid #0078d4; padding-bottom: 4px; margin-top: 4px; }
+h3 { font-size: 12.5pt; color: #0078d4; }
+h4 { font-size: 11pt; }
+a { color: #0078d4; text-decoration: none; }
+p { margin: 7px 0; }
+code {
+  font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+  font-size: 9pt; background: #eef1f5; padding: 1px 4px; border-radius: 3px; color: #b5145c;
+}
+pre {
+  background: #f6f8fa; border: 1px solid #e1e4e8; border-left: 3px solid #0078d4;
+  border-radius: 4px; padding: 10px 12px; font-size: 8.6pt; line-height: 1.45;
+  white-space: pre-wrap; word-break: break-word; page-break-inside: avoid;
+}
+pre code { background: none; padding: 0; color: #24292e; font-size: inherit; }
+table { border-collapse: collapse; width: 100%; font-size: 9.3pt; margin: 10px 0; page-break-inside: avoid; }
+th, td { border: 1px solid #d0d7de; padding: 6px 9px; text-align: left; vertical-align: top; }
+th { background: #0078d4; color: #fff; }
+tr:nth-child(even) td { background: #f6f8fa; }
+blockquote {
+  border-left: 4px solid #f0ad4e; background: #fff8ec; margin: 10px 0;
+  padding: 8px 14px; color: #6b4e16;
+}
+ul, ol { margin: 8px 0; padding-left: 22px; }
+li { margin: 3px 0; }
+.page-break { page-break-before: always; }
+.cover {
+  height: 297mm; display: flex; flex-direction: column; justify-content: center;
+  align-items: center; text-align: center; padding: 0 24mm;
+  background: linear-gradient(160deg, #0b3a66 0%, #0078d4 100%); color: #fff;
+}
+.cover h1 { color: #fff; font-size: 32pt; margin: 0 0 6px; }
+.cover h3 { color: #cfe6ff; font-weight: 500; margin: 0; }
+.cover-sub { max-width: 140mm; margin: 28px auto; font-size: 12.5pt; color: #eaf4ff; line-height: 1.6; }
+.cover-sub strong { color: #fff; }
+.cover-meta { margin-top: 36px; color: #bcd9f5; font-size: 10pt; }
+.cover code { background: rgba(255,255,255,.15); color: #fff; }
+.exercise {
+  background: #fff8ec; border: 1px solid #f0c674; border-left: 4px solid #e8910c;
+  border-radius: 6px; padding: 2px 16px 10px; margin: 14px 0; page-break-inside: avoid;
+}
+.exercise h3 { color: #b5670a; }
+.note {
+  background: #eef6ff; border: 1px solid #b6d7f5; border-left: 4px solid #0078d4;
+  border-radius: 6px; padding: 4px 16px; margin: 14px 0; page-break-inside: avoid;
+}
+</style></head><body><div class="cover">
+<h1>Azure DevOps</h1>
+<h3>Environment &amp; Deployment Group Rehberi</h3>
+<p class="cover-sub">Self-hosted agent kurulumu, <strong>Environment</strong> ve <strong>Deployment Group</strong> oluşturma süreçleri — gerçek kurulumda yaşanan hatalar ve sorularla birlikte.</p>
+<p class="cover-meta">Eğitmen Referansı · Proje: CSB · Org: cahityusuf</p>
+</div>
+<div class="page-break"></div>
+
+<h2>İçindekiler</h2>
+<ol>
+<li>Bu Doküman Hakkında</li>
+<li>Üç Kavram: Agent Pool · Environment · Deployment Group</li>
+<li>Self-hosted Agent Kurulumu (Linux) — Adım Adım</li>
+<li>Environment Oluşturma ve VM Resource Ekleme</li>
+<li>Deployment Group Oluşturma ve Kayıt</li>
+<li>Aynı Sunucuda Üç Rol: Pool + Environment + Deployment Group</li>
+<li>Agent'ı Durdurma, Başlatma ve Kaldırma</li>
+<li>Pipeline'da Kullanım (YAML vs Klasik Release)</li>
+<li><strong>Yaşadığım Hatalar ve Çözümleri</strong></li>
+<li><strong>Sorduğum Sorular ve Cevapları</strong></li>
+<li>Karar Şeması ve Özet</li>
+</ol>
+<div class="page-break"></div>
+
+<h2>1. Bu Doküman Hakkında</h2>
+<p>Bu rehber, bir uygulamayı kendi sunucumuza (self-hosted) dağıtmak için Azure DevOps'ta hedef makineyi nasıl tanımlayacağımızı anlatır. İki yol vardır — <strong>Environment</strong> (YAML pipeline'ları için) ve <strong>Deployment Group</strong> (klasik Release için). Kurulum sırasında karşılaşılan gerçek hatalar ve sorular 9. ve 10. bölümlerde toplanmıştır.</p>
+<blockquote>
+<p><strong>Senaryo:</strong> <code>master1</code> adlı bir Linux makineyi Azure DevOps'a deploy hedefi olarak ekleyip, .NET uygulamasının publish edilmiş DLL'lerini bu makinedeki bir dizine kopyalamak.</p>
+</blockquote>
+<div class="page-break"></div>
+
+<h2>2. Üç Kavram: Agent Pool · Environment · Deployment Group</h2>
+<p>En sık karıştırılan ve bu kurulumdaki tüm kafa karışıklığının kaynağı olan ayrım:</p>
+<table>
+<thead>
+<tr>
+<th>Kavram</th>
+<th>Kapsam</th>
+<th>Ne için</th>
+<th>Pipeline türü</th>
+<th>YAML'de</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Agent Pool</strong></td>
+<td>Organizasyon</td>
+<td>Genel build/deploy agent'ları</td>
+<td>YAML</td>
+<td><code>pool:</code></td>
+</tr>
+<tr>
+<td><strong>Environment</strong></td>
+<td>Proje</td>
+<td>Deploy hedefleri + onay/izleme</td>
+<td><strong>YAML</strong></td>
+<td><code>environment:</code></td>
+</tr>
+<tr>
+<td><strong>Deployment Group</strong></td>
+<td>Proje</td>
+<td>Deploy hedef makineleri</td>
+<td><strong>Klasik Release</strong></td>
+<td>(kısıtlı)</td>
+</tr>
+</tbody>
+</table>
+<div class="note">
+<p><strong>Kritik kural:</strong> Bir agent <strong>tek bir hedefe</strong> kaydolur — ya pool, ya environment, ya da deployment group. Aynı makinede birden fazla rol istiyorsan, <strong>ayrı klasörlerde ayrı agent</strong> kurarsın (örn. <code>/azagent</code> + <code>/azagent-dg</code>).</p>
+</div>
+<p><strong>Düz <code>./config.sh</code> ne yapar?</strong> Hiçbir bayrak vermezsen <strong>agent pool</strong>'a kaydeder ("Enter agent pool" diye sorar). Environment veya Deployment Group istiyorsan <strong>özel bayrak</strong> şarttır:</p>
+<ul>
+<li>Environment → <code>./config.sh --environment --environmentname "..."</code></li>
+<li>Deployment Group → <code>./config.sh --deploymentgroup --deploymentgroupname "..."</code></li>
+</ul>
+<div class="page-break"></div>
+
+<h2>3. Self-hosted Agent Kurulumu (Linux) — Adım Adım</h2>
+<pre><code class="language-bash"># 1) Agent paketini çıkar
+mkdir /azagent &amp;&amp; cd /azagent
+tar zxf vstsagent.tar.gz       # Azure DevOps'tan indirilen paket
+
+# 2) Yapılandır (ÖNCE config, SONRA run!)
+export AGENT_ALLOW_RUNASROOT=1   # root isen gerekli (aşağıda açıklama)
+./config.sh
+
+# 3) Servis olarak başlat (kalıcı)
+sudo ./svc.sh install
+sudo ./svc.sh start
+sudo ./svc.sh status             # &quot;active (running)&quot; görmelisin
+</code></pre>
+<p><strong><code>config.sh</code> soruları ve cevapları:</strong></p>
+<table>
+<thead>
+<tr>
+<th>Soru</th>
+<th>Cevap</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Enter server URL</td>
+<td><code>https://dev.azure.com/cahityusuf</code> (organizasyon URL'i — proje DEĞİL)</td>
+</tr>
+<tr>
+<td>Enter authentication type</td>
+<td>Enter'a bas → <strong>PAT</strong></td>
+</tr>
+<tr>
+<td>Enter personal access token</td>
+<td>Oluşturduğun PAT (yapıştır, ekranda görünmez)</td>
+</tr>
+<tr>
+<td>Enter agent pool / deployment group / environment</td>
+<td>Akışa göre (bkz. aşağı)</td>
+</tr>
+<tr>
+<td>Enter agent name</td>
+<td>Enter → makine adı (<code>master1</code>)</td>
+</tr>
+<tr>
+<td>Enter work folder</td>
+<td>Enter → <code>_work</code></td>
+</tr>
+</tbody>
+</table>
+<blockquote>
+<p><strong>PAT nasıl alınır:</strong> Sağ üst kullanıcı ikonu → Personal access tokens → New Token → Scope: Full access (veya Deployment Groups: Read &amp; manage) → kopyala.</p>
+</blockquote>
+<div class="page-break"></div>
+
+<h2>4. Environment Oluşturma ve VM Resource Ekleme</h2>
+<p><strong>YAML pipeline'ları için doğru yol budur.</strong></p>
+<ol>
+<li>Azure DevOps → <strong>Pipelines → Environments → New environment</strong></li>
+<li>Ad: <code>linux-prod</code> → <strong>Resource: Virtual machines</strong> → Create</li>
+<li>Açılan ekranda <strong>Linux</strong> sekmesi → üretilen <strong>kayıt script'ini kopyala</strong></li>
+<li>Script'i hedef makinede (master1) çalıştır — URL + token + doğru bayraklar <strong>hazır gelir</strong>, soru sormaz</li>
+</ol>
+<p>Elle yapmak istersen bayrak:</p>
+<pre><code class="language-bash">export AGENT_ALLOW_RUNASROOT=1
+./config.sh --environment --environmentname &quot;linux-prod&quot; \
+  --url https://dev.azure.com/cahityusuf --projectname &quot;CSB&quot; \
+  --auth pat --token &lt;PAT&gt; --agent master1 --runasservice
+</code></pre>
+<p><strong>Doğrula:</strong> Environments → linux-prod → <strong>Resources</strong> → master1 <strong>Online</strong> (yeşil) görünmeli.</p>
+<p><strong>Pipeline'da kullanım (YAML):</strong></p>
+<pre><code class="language-yaml">jobs:
+  - deployment: DeployLinux
+    environment:
+      name: linux-prod
+      resourceType: VirtualMachine     # iş master1'de YEREL çalışır
+    strategy:
+      runOnce:
+        deploy:
+          steps:
+            - download: current
+              artifact: app
+            - bash: |
+                cp -r &quot;$(Pipeline.Workspace)/app/.&quot; /var/www/example-app/
+</code></pre>
+<div class="page-break"></div>
+
+<h2>5. Deployment Group Oluşturma ve Kayıt</h2>
+<p><strong>Klasik Release pipeline'ları için yol budur.</strong></p>
+<ol>
+<li>Azure DevOps → <strong>Pipelines → Deployment groups → New</strong></li>
+<li>Ad: <code>linux-dg</code> → <strong>Linux</strong> script'ini kopyala</li>
+<li>Hedef makinede çalıştır (Environment'taki makineyi bozmamak için <strong>ayrı klasör</strong>):</li>
+</ol>
+<pre><code class="language-bash">mkdir /azagent-dg &amp;&amp; cd /azagent-dg
+tar zxf /azagent/vstsagent.tar.gz
+export AGENT_ALLOW_RUNASROOT=1
+./config.sh --deploymentgroup --deploymentgroupname &quot;linux-dg&quot; \
+  --projectname &quot;CSB&quot; --url https://dev.azure.com/cahityusuf \
+  --auth pat --token &lt;PAT&gt; --agent master1-dg --runasservice
+</code></pre>
+<p><strong>Klasik Release'de kullanım:</strong> Release → Stage → <strong>Deployment group job</strong> ekle → <code>linux-dg</code> seç → içine dosya aktarma task'ları koy:
+- <strong>Copy Files Over SSH</strong>
+- <strong>Copy Files</strong>
+- <strong>Bash / Shell script</strong></p>
+<div class="page-break"></div>
+
+<h2>6. Aynı Sunucuda Üç Rol: Pool + Environment + Deployment Group</h2>
+<p><strong>Tek bir makine aynı anda hem agent pool, hem Environment, hem Deployment Group olabilir.</strong> Ama bir agent yalnız <strong>tek</strong> hedefe kaydolur — bu yüzden üç rol için <strong>üç ayrı klasörde üç ayrı agent</strong> kurarsın. Her biri kendi systemd servisi olarak yan yana çalışır.</p>
+<table>
+<thead>
+<tr>
+<th>Rol</th>
+<th>Klasör</th>
+<th>config bayrağı</th>
+<th>Pipeline'da</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Agent Pool</strong></td>
+<td><code>/azagent-pool</code></td>
+<td>(bayrak yok → "Enter agent pool")</td>
+<td><code>pool: &lt;havuz&gt;</code></td>
+</tr>
+<tr>
+<td><strong>Environment</strong></td>
+<td><code>/azagent-env</code></td>
+<td><code>--environment --environmentname</code></td>
+<td><code>environment: &lt;ad&gt;</code></td>
+</tr>
+<tr>
+<td><strong>Deployment Group</strong></td>
+<td><code>/azagent-dg</code></td>
+<td><code>--deploymentgroup --deploymentgroupname</code></td>
+<td>Klasik Release job</td>
+</tr>
+</tbody>
+</table>
+<h3>Kurulum — üç klasör, üç ayrı agent</h3>
+<p>Root isen her oturumda <code>export AGENT_ALLOW_RUNASROOT=1</code>. <strong>Agent adlarını farklı tut.</strong></p>
+<p><strong>1) Agent Pool</strong></p>
+<pre><code class="language-bash">export AGENT_ALLOW_RUNASROOT=1
+mkdir /azagent-pool &amp;&amp; cd /azagent-pool &amp;&amp; tar zxf &lt;agent&gt;.tar.gz
+./config.sh --url https://dev.azure.com/cahityusuf --auth pat --token &lt;PAT&gt; \
+  --pool &quot;Default&quot; --agent master1-pool --runasservice
+sudo ./svc.sh install &amp;&amp; sudo ./svc.sh start
+</code></pre>
+<p><strong>2) Environment</strong></p>
+<pre><code class="language-bash">export AGENT_ALLOW_RUNASROOT=1
+mkdir /azagent-env &amp;&amp; cd /azagent-env &amp;&amp; tar zxf &lt;agent&gt;.tar.gz
+./config.sh --environment --environmentname &quot;linux-prod&quot; \
+  --projectname &quot;CSB&quot; --url https://dev.azure.com/cahityusuf \
+  --auth pat --token &lt;PAT&gt; --agent master1-env --runasservice
+sudo ./svc.sh install &amp;&amp; sudo ./svc.sh start
+</code></pre>
+<p><strong>3) Deployment Group</strong></p>
+<pre><code class="language-bash">export AGENT_ALLOW_RUNASROOT=1
+mkdir /azagent-dg &amp;&amp; cd /azagent-dg &amp;&amp; tar zxf &lt;agent&gt;.tar.gz
+./config.sh --deploymentgroup --deploymentgroupname &quot;linux-dg&quot; \
+  --projectname &quot;CSB&quot; --url https://dev.azure.com/cahityusuf \
+  --auth pat --token &lt;PAT&gt; --agent master1-dg --runasservice
+sudo ./svc.sh install &amp;&amp; sudo ./svc.sh start
+</code></pre>
+<h3>Doğrula — üç servis yan yana</h3>
+<pre><code class="language-bash">systemctl list-units 'vsts.agent.*' --no-pager
+#   vsts.agent.cahityusuf.Default.master1-pool      (pool)
+#   vsts.agent.cahityusuf.linux-prod.master1-env    (environment)
+#   vsts.agent.cahityusuf.linux-dg.master1-dg       (deployment group)
+</code></pre>
+<div class="note">
+<p><strong>İpuçları:</strong>
+- <strong>Agent adlarını farklı tut</strong> (<code>-pool</code> / <code>-env</code> / <code>-dg</code>) → kayıtlar karışmaz.
+- Her klasörün kendi <code>svc.sh</code>'i var; birini durdurmak/kaldırmak diğerlerini etkilemez (bkz. Bölüm 7).
+- <strong>Kaynak:</strong> üç agent = üç ayrı süreç (boşta her biri ~100–150 MB RAM). Tek makinede sorun değil ama bir k8s control-plane node'unda (master1) gereksiz yük; öğrenme için ayrı host daha doğru.
+- Pratikte çoğu ekip <strong>birini</strong> kullanır (YAML → Environment). Üçünü birden kurmak, her dağıtım türünü aynı makinede denemek/öğrenmek içindir.</p>
+</div>
+<div class="page-break"></div>
+
+<h2>7. Agent'ı Durdurma, Başlatma ve Kaldırma</h2>
+<p>Her agent <strong>kendi klasöründeki</strong> <code>svc.sh</code> ile yönetilir. Birden fazla agent varsa (örn. <code>/azagent</code> = Environment, <code>/azagent-dg</code> = Deployment Group) <strong>her birini ayrı ayrı</strong> yönetirsin — biri diğerini etkilemez.</p>
+<h3>Geçici durdurma / başlatma</h3>
+<pre><code class="language-bash">cd /azagent-dg
+sudo ./svc.sh stop      # durdur
+sudo ./svc.sh status    # &quot;inactive (dead)&quot;
+sudo ./svc.sh start     # tekrar başlat
+</code></pre>
+<h3>Kalıcı kaldırma (servis + Azure DevOps kaydı)</h3>
+<p>Sadece durdurmak yetmez — hedef, Environment/Deployment Group'ta <strong>offline</strong> olarak asılı kalır. Tamamen silmek için:</p>
+<pre><code class="language-bash">cd /azagent-dg
+sudo ./svc.sh stop
+sudo ./svc.sh uninstall          # systemd servisini kaldır
+
+export AGENT_ALLOW_RUNASROOT=1
+./config.sh remove --auth pat --token &lt;PAT&gt;   # Azure DevOps kaydını sil
+
+cd / &amp;&amp; rm -rf /azagent-dg       # klasörü de sil (opsiyonel)
+</code></pre>
+<h3>Doğrula</h3>
+<pre><code class="language-bash">systemctl list-units 'vsts.agent.*' --no-pager   # kaldırılan servis listede olmamalı
+</code></pre>
+<div class="note">
+<p><strong>Dikkat:</strong> <code>svc.sh</code> komutları <strong>bulunduğun agent klasörüne</strong> etki eder. <code>/azagent-dg</code>'yi kaldırmak <code>/azagent</code>'taki Environment agent'ına dokunmaz. Yanlış agent'ı durdurmamak için <code>cat /azagent*/.agent | grep -i agentName</code> ile hangi klasörün hangi kayda ait olduğunu doğrula.</p>
+</div>
+<div class="page-break"></div>
+
+<h2>8. Pipeline'da Kullanım — YAML vs Klasik Release</h2>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>YAML Pipeline</th>
+<th>Klasik Release</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Hedef tanımı</td>
+<td><strong>Environment</strong> (VM resource)</td>
+<td><strong>Deployment Group</strong></td>
+</tr>
+<tr>
+<td>Referans</td>
+<td><code>environment: linux-prod</code></td>
+<td>Deployment group job</td>
+</tr>
+<tr>
+<td>Dosya aktarma</td>
+<td><code>cp</code> / <code>rsync</code> (bash step)</td>
+<td>Copy Files Over SSH task</td>
+</tr>
+<tr>
+<td>Önerilen (yeni)</td>
+<td>✓</td>
+<td>(legacy)</td>
+</tr>
+</tbody>
+</table>
+<div class="note">
+<p><strong>Önemli:</strong> Environment'a eklenen makine <strong>klasik Release'de görünmez</strong>, Deployment Group'a eklenen makine de <strong>YAML environment'ında görünmez</strong>. İkisi farklı kayıt türüdür. Sadece dosya aktarmak istiyorsan YAML + Environment zaten yeterli — klasik Release'e gerek yok.</p>
+</div>
+<div class="page-break"></div>
+
+<h2>9. Yaşadığım Hatalar ve Çözümleri</h2>
+<div class="exercise">
+<h3>H1 — <code>./run.sh</code> hiçbir şey yapmadı</h3>
+<p><strong>Neden:</strong> Agent önce yapılandırılmalı. <code>run.sh</code>, <code>config.sh</code>'ten önce çalışmaz.
+<strong>Çözüm:</strong> Önce <code>./config.sh</code>, sonra <code>./run.sh</code> (veya <code>svc.sh install/start</code>).</p>
+</div>
+<div class="exercise">
+<h3>H2 — <code>./config.sh</code> → "Must not run with sudo"</h3>
+<p><strong>Neden:</strong> Agent güvenlik gereği root ile çalışmayı reddeder.
+<strong>Çözüm:</strong> <code>export AGENT_ALLOW_RUNASROOT=1</code> sonra <code>./config.sh</code> — ya da root olmayan bir kullanıcı oluştur.</p>
+</div>
+<div class="exercise">
+<h3>H3 — Agent yanlışlıkla "Default" pool'a kaydoldu</h3>
+<p><strong>Belirti:</strong> Servis adı <code>vsts.agent.cahityusuf.**Default**.master1</code>.
+<strong>Neden:</strong> Düz <code>./config.sh</code> "Enter <strong>agent pool</strong>" sordu → pool kaydı yapıldı; Environment/DG değil.
+<strong>Çözüm:</strong> <code>./config.sh remove</code> ile sil, <code>--environment</code> (veya <code>--deploymentgroup</code>) bayrağıyla tekrar kaydet.</p>
+</div>
+<div class="exercise">
+<h3>H4 — IIS pipeline'ı Linux makinede çalışmadı</h3>
+<p><strong>Neden:</strong> <strong>IIS Windows-only'dir; Linux'ta IIS yoktur.</strong> <code>IISWebAppDeploymentOnMachineGroup</code> görevleri Linux'ta çalışmaz.
+<strong>Çözüm:</strong> IIS için Windows Server + ASP.NET Core Hosting Bundle gerekir. Linux'a dağıtım için Docker/compose ya da publish-DLL + systemd yolu kullanılır.</p>
+</div>
+<div class="exercise">
+<h3>H5 — "Enter agent pool" prompt'u tekrar çıktı</h3>
+<p><strong>Neden:</strong> Yine düz <code>./config.sh</code> çalıştırıldı → pool akışı. Environment/DG akışında bu soru <strong>çıkmaz</strong>.
+<strong>Çözüm:</strong> Ctrl+C; <code>--environment</code> bayraklı komutu veya UI'dan üretilen kayıt script'ini kullan.</p>
+</div>
+<div class="exercise">
+<h3>H6 — Resource "offline" görünüyor</h3>
+<p><strong>Neden:</strong> Agent servisi çalışmıyor (kayıt yapıldı ama başlatılmadı).
+<strong>Çözüm:</strong> Agent klasöründe <code>sudo ./svc.sh install &amp;&amp; sudo ./svc.sh start &amp;&amp; sudo ./svc.sh status</code> → "active (running)" → sayfayı yenile, <strong>online</strong> olur.</p>
+</div>
+<div class="exercise">
+<h3>H7 — Makine bir Kubernetes control-plane node'u (master1)</h3>
+<p><strong>Risk:</strong> Cluster master'ına agent + uygulama yükü koymak prod'da risklidir (kaynak/kararlılık).
+<strong>Öneri:</strong> Öğrenme için sorun değil; gerçek yük için ayrı bir worker/host kullan.</p>
+</div>
+<div class="page-break"></div>
+
+<h2>10. Sorduğum Sorular ve Cevapları</h2>
+<table>
+<thead>
+<tr>
+<th>Soru</th>
+<th>Cevap</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Server URL ne yazacağım?</strong></td>
+<td>Organizasyon URL'i: <code>https://dev.azure.com/cahityusuf</code> (proje adını <strong>ekleme</strong>)</td>
+</tr>
+<tr>
+<td><strong>Authentication type?</strong></td>
+<td>Enter'a bas → <strong>PAT</strong>; sonra User settings → Personal access tokens'tan token oluştur</td>
+</tr>
+<tr>
+<td><strong>Work folder?</strong></td>
+<td>Enter → varsayılan <code>_work</code> (agent'ın çalışma dizini)</td>
+</tr>
+<tr>
+<td><strong>"Settings Saved" sonrası ne yapacağım?</strong></td>
+<td>Agent'ı başlat: <code>svc.sh install</code> + <code>svc.sh start</code> (veya <code>./run.sh</code>)</td>
+</tr>
+<tr>
+<td><strong>Publish DLL'lerini self-hosted sunucuya atabilir miyim?</strong></td>
+<td><strong>Evet</strong> — agent makinenin üstünde olduğu için artifact yerelde iner, <code>cp</code>/<code>rsync</code> ile dizine kopyalanır</td>
+</tr>
+<tr>
+<td><strong>Deployment Group için makineyi yeniden mi configure etmeliyim?</strong></td>
+<td><strong>Evet</strong> — pool kaydını silip <code>--environment</code>/<code>--deploymentgroup</code> ile tekrar kaydet (veya ikinci agent)</td>
+</tr>
+<tr>
+<td><strong>"Enter agent pool" prompt'una ne yazayım?</strong></td>
+<td><strong>Yazma</strong> — yanlış akış (pool). Ctrl+C, doğru bayrakla tekrar çalıştır</td>
+</tr>
+<tr>
+<td><strong>Environment makinesini klasik Release task'larında kullanabilir miyim?</strong></td>
+<td><strong>Hayır</strong> — Environment YAML'a, klasik Release Deployment Group'a aittir. Klasik Release için ayrı DG kaydı gerekir</td>
+</tr>
+<tr>
+<td><strong>Offline resource'u nasıl online yaparım?</strong></td>
+<td>Agent servisini başlat (<code>svc.sh start</code>); kurulu değilse <code>svc.sh install</code></td>
+</tr>
+<tr>
+<td><strong>Kurduğum agent'ı nasıl durdururum/kaldırırım?</strong></td>
+<td>Durdur: <code>svc.sh stop</code>. Kalıcı kaldır: <code>svc.sh stop</code> + <code>svc.sh uninstall</code> + <code>./config.sh remove</code> (Azure DevOps kaydını da siler) — bkz. Bölüm 7</td>
+</tr>
+<tr>
+<td><strong>Aynı makinede üç rolü (pool+env+DG) birden kurabilir miyim?</strong></td>
+<td>Evet — <strong>üç ayrı klasörde üç ayrı agent</strong> (her biri farklı <code>--flag</code> + agent adı). Bkz. Bölüm 6</td>
+</tr>
+</tbody>
+</table>
+<div class="page-break"></div>
+
+<h2>11. Karar Şeması ve Özet</h2>
+<p><strong>"Hedef makinemi nasıl kaydetmeliyim?"</strong></p>
+<pre><code>YAML pipeline mı kullanıyorum?
+  ├─ EVET  -&gt; ENVIRONMENT (VM resource)   -&gt;  ./config.sh --environment ...
+  │           pipeline:  environment: { name, resourceType: VirtualMachine }
+  └─ HAYIR (klasik Release) -&gt; DEPLOYMENT GROUP  -&gt;  ./config.sh --deploymentgroup ...
+              release:  Deployment group job
+</code></pre>
+<p><strong>Hızlı kontrol listesi</strong>
+1. Agent paketi çıkarıldı, <code>./config.sh</code> (root isen <code>AGENT_ALLOW_RUNASROOT=1</code>).
+2. Doğru bayrak: <code>--environment</code> mı <code>--deploymentgroup</code> mu? (yoksa pool'a düşer)
+3. <code>svc.sh install</code> + <code>start</code> → <strong>online</strong>.
+4. Pipeline doğru hedefi gösteriyor mu? (<code>environment:</code> adı = kayıttaki ad)
+5. IIS isteniyorsa → Windows; Linux'a IIS yok.</p>
+<p><strong>Sonuç:</strong> Bu kurulumda hedef, <code>master1</code> makinesini <code>linux-prod</code> <strong>Environment</strong>'ına VM resource olarak ekleyip, YAML pipeline ile publish DLL'lerini <code>/var/www/example-app</code> dizinine kopyalamaktı. Doğru yol: Environment + <code>environment: linux-prod</code> + bash <code>cp</code> adımı.</p></body></html>

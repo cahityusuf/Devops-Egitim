@@ -1,0 +1,150 @@
+# DevOps Kursu — düz 'docker' ile ZERO-DOWNTIME blue-green deploy (compose YOK).
+# Build/push: Docker@2 task (agent'ta). Deploy: uzak host'ta plain 'docker' komutları (SSH).
+#
+# Sıfır kesinti mantığı:
+#   1) yeni sürüm (öteki renk) yanına ayağa kalkar — trafik almaz
+#   2) /health geçene dek beklenir
+#   3) nginx upstream yeni renge çevrilir + 'nginx -s reload' (GRACEFUL = kesintisiz)
+#   4) eski bağlantılar dolduktan sonra eski renk kaldırılır
+#
+# ÖNKOŞUL (host'ta tek sefer): docker-deploy/host-setup.sh çalıştırılmış olmalı
+#   -> web-net ağı + example-app-proxy (nginx, :80) + example-app-blue
+#
+# NOT: Docker@2 task'ı AGENT'ta çalışır; uzak host'a deploy SSH ile 'docker' komutlarıyla yapılır.
+
+trigger: none
+pr: none
+
+pool:
+  vmImage: ubuntu-latest
+
+variables:
+  buildConfiguration: 'Release'
+  dockerRegistryServiceConnection: 'cahityusuf-container'
+  sshServiceConnection: 'docker-host-ssh'
+  imageRepository: 'cahityusuf/example-project'
+  tag: '$(Build.BuildId)'
+
+stages:
+  # ----------------------------------------------------------------------------
+  - stage: Build
+    displayName: 'Build · Test · Image'
+    jobs:
+      - job: BuildTestImage
+        steps:
+          - task: UseDotNet@2
+            displayName: '.NET 8 SDK kur'
+            inputs:
+              packageType: 'sdk'
+              version: '8.0.x'
+
+          - task: DotNetCoreCLI@2
+            displayName: 'Restore'
+            inputs:
+              command: 'restore'
+              projects: '**/*.csproj'
+
+          - task: DotNetCoreCLI@2
+            displayName: 'Build'
+            inputs:
+              command: 'build'
+              projects: '**/*.csproj'
+              arguments: '--configuration $(buildConfiguration) --no-restore'
+
+          - task: DotNetCoreCLI@2
+            displayName: 'Test'
+            inputs:
+              command: 'test'
+              projects: '**/*Tests.csproj'
+              arguments: '--configuration $(buildConfiguration) --no-build'
+
+          - task: Docker@2
+            displayName: 'Image build (sürüm enjekte)'
+            inputs:
+              containerRegistry: $(dockerRegistryServiceConnection)
+              repository: $(imageRepository)
+              command: 'build'
+              Dockerfile: 'Dockerfile'
+              buildContext: '$(Build.SourcesDirectory)'
+              tags: |
+                $(tag)
+                latest
+              arguments: '--build-arg APP_VERSION=$(tag)'
+
+          - task: Docker@2
+            displayName: 'Image push'
+            inputs:
+              containerRegistry: $(dockerRegistryServiceConnection)
+              repository: $(imageRepository)
+              command: 'push'
+              tags: |
+                $(tag)
+                latest
+
+  # ----------------------------------------------------------------------------
+  - stage: Deploy
+    displayName: 'Zero-downtime Deploy (docker blue-green)'
+    dependsOn: Build
+    condition: succeeded()
+    jobs:
+      - deployment: DeployDocker
+        environment: 'example-project-docker'   # Approval kapısı buraya eklenebilir
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - task: SSH@0
+                  displayName: 'Blue-green deploy + graceful reload'
+                  inputs:
+                    sshEndpoint: $(sshServiceConnection)
+                    runOptions: 'inline'
+                    inline: |
+                      set -e
+                      exec 2>&1
+                      APP=example-app
+                      NET=web-net
+                      DIR=/opt/example-app
+                      IMAGE='$(imageRepository):$(tag)'
+
+                      # 1) aktif rengi bul (blue çalışıyorsa yeni=green, değilse yeni=blue)
+                      if docker ps --format '{{.Names}}' | grep -qx "${APP}-blue"; then
+                        OLD=blue; NEW=green
+                      else
+                        OLD=green; NEW=blue
+                      fi
+                      echo ">> Yeni: ${APP}-${NEW} | Eski: ${APP}-${OLD} | Imaj: ${IMAGE}"
+
+                      # 2) yeni imajı çek
+                      docker pull "${IMAGE}"
+
+                      # 3) yeni rengi başlat (henüz trafik almaz)
+                      docker rm -f "${APP}-${NEW}" 2>/dev/null || true
+                      docker run -d --name "${APP}-${NEW}" --network "${NET}" \
+                        -e App__Version='$(tag)' "${IMAGE}"
+
+                      # 4) yeni sürüm /health geçene dek bekle (container içinden)
+                      for i in $(seq 1 30); do
+                        if docker exec "${APP}-${NEW}" curl -fsS http://localhost:8080/health >/dev/null 2>&1; then
+                          echo ">> ${APP}-${NEW} healthy"; break
+                        fi
+                        if [ "$i" -eq 30 ]; then
+                          echo "!! ${APP}-${NEW} healthy olmadi -> geri aliniyor"
+                          docker logs --tail 40 "${APP}-${NEW}" || true
+                          docker rm -f "${APP}-${NEW}" || true
+                          exit 1
+                        fi
+                        sleep 2
+                      done
+
+                      # 5) nginx upstream'i yeni renge cevir + GRACEFUL reload (kesintisiz)
+                      sed -i "s/server ${APP}-[a-z]\+:8080;/server ${APP}-${NEW}:8080;/" "${DIR}/nginx.conf"
+                      docker exec "${APP}-proxy" nginx -t
+                      docker exec "${APP}-proxy" nginx -s reload
+                      echo ">> trafik ${APP}-${NEW} surumune dondu"
+
+                      # 6) eski baglantilar dolsun, sonra eskiyi kaldir
+                      sleep 10
+                      docker rm -f "${APP}-${OLD}" 2>/dev/null || true
+
+                      docker ps --filter "name=${APP}" --format 'table {{.Names}}\t{{.Status}}'
+                      echo ">> Deploy OK (${NEW})"

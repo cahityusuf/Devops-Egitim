@@ -1,0 +1,136 @@
+# DevOps Kursu — docker-compose ile dağıtım pipeline'ı (Kubernetes'e alternatif).
+# Akış: Build & Test  ->  image build+push  ->  compose dosyalarını ARTIFACT yap
+#       ->  Deploy aşaması artifact'ı indirir  ->  SSH ile uzak host'ta 'docker compose up'
+#
+# Neden artifact? Deploy aşamasının repo checkout yoluna ('/s/compose') bağlı kalmasını
+# önler — "Not found sourceFolder" hatasının kök çözümü. Deployment job artifact'ı
+# otomatik $(Pipeline.Workspace)/compose altına indirir.
+#
+# Not: 'trigger: none' -> k8s pipeline'ı ile çift deploy olmasın diye elle tetiklenir.
+
+trigger: none
+pr: none
+
+pool:
+  vmImage: ubuntu-latest
+
+variables:
+  buildConfiguration: 'Release'
+  dockerRegistryServiceConnection: 'cahityusuf-container'   # Docker registry service connection
+  sshServiceConnection: 'docker-host-ssh'                   # Uzak Docker host'a SSH service connection
+  imageRepository: 'cahityusuf/example-project'             # <dockerhub-kullanıcı>/<repo>
+  tag: '$(Build.BuildId)'
+  deployPath: '/opt/example-project'                        # Host'ta compose dosyalarının kopyalanacağı dizin
+
+stages:
+  # ----------------------------------------------------------------------------
+  - stage: Build
+    displayName: 'Build · Test · Image'
+    jobs:
+      - job: BuildTestImage
+        steps:
+          - task: UseDotNet@2
+            displayName: '.NET 8 SDK kur'
+            inputs:
+              packageType: 'sdk'
+              version: '8.0.x'
+
+          - task: DotNetCoreCLI@2
+            displayName: 'Restore'
+            inputs:
+              command: 'restore'
+              projects: '**/*.csproj'
+
+          - task: DotNetCoreCLI@2
+            displayName: 'Build'
+            inputs:
+              command: 'build'
+              projects: '**/*.csproj'
+              arguments: '--configuration $(buildConfiguration) --no-restore'
+
+          - task: DotNetCoreCLI@2
+            displayName: 'Test'
+            inputs:
+              command: 'test'
+              projects: '**/*Tests.csproj'
+              arguments: '--configuration $(buildConfiguration) --no-build'
+
+          - task: Docker@2
+            displayName: 'Image build (sürüm enjekte)'
+            inputs:
+              containerRegistry: $(dockerRegistryServiceConnection)
+              repository: $(imageRepository)
+              command: 'build'
+              Dockerfile: 'Dockerfile'
+              buildContext: '$(Build.SourcesDirectory)'
+              tags: |
+                $(tag)
+                latest
+              arguments: '--build-arg APP_VERSION=$(tag)'
+
+          - task: Docker@2
+            displayName: 'Image push'
+            inputs:
+              containerRegistry: $(dockerRegistryServiceConnection)
+              repository: $(imageRepository)
+              command: 'push'
+              tags: |
+                $(tag)
+                latest
+
+          # Teşhis: compose klasörü repo'da beklenen yerde mi? (yoksa push edilmemiş/alt klasörde demektir)
+          - script: ls -la "$(Build.SourcesDirectory)/compose"
+            displayName: 'TEŞHİS: compose klasörünü listele'
+
+          # compose dosyalarını artifact olarak yayınla (Deploy aşaması bunu indirecek)
+          - task: PublishPipelineArtifact@1
+            displayName: 'Compose dosyalarını artifact yap'
+            inputs:
+              targetPath: '$(Build.SourcesDirectory)/compose'   # Proje alt klasördeyse: .../<alt-klasör>/compose
+              artifact: 'compose'
+
+  # ----------------------------------------------------------------------------
+  - stage: Deploy
+    displayName: 'Docker Compose Deploy (SSH)'
+    dependsOn: Build
+    condition: succeeded()
+    jobs:
+      - deployment: DeployCompose
+        environment: 'example-project-compose'   # Approval kapısı buraya eklenebilir
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                # deployment job 'compose' artifact'ını otomatik $(Pipeline.Workspace)/compose'a indirir.
+
+                # 1) compose dosyalarını uzak host'a kopyala (artifact'tan — repo checkout'a bağlı değil)
+                - task: CopyFilesOverSSH@0
+                  displayName: 'Compose dosyalarını host''a kopyala'
+                  inputs:
+                    sshEndpoint: $(sshServiceConnection)
+                    sourceFolder: '$(Pipeline.Workspace)/compose'
+                    contents: |
+                      docker-compose.yml
+                      nginx.conf
+                    targetFolder: $(deployPath)
+                    overwrite: true
+
+                # 2) host'ta imajı çek ve servisleri ayağa kaldır
+                - task: SSH@0
+                  displayName: 'docker compose up (uzak host)'
+                  inputs:
+                    sshEndpoint: $(sshServiceConnection)
+                    runOptions: 'inline'
+                    inline: |
+                      set -e
+                      exec 2>&1   # tüm stderr'i stdout'a yönlendir -> SSH görevi compose ilerlemesini "hata" saymasın
+                      cd $(deployPath)
+                      export IMAGE_REPOSITORY='$(imageRepository)'
+                      export TAG='$(tag)'
+                      export HTTP_PORT='80'
+                      # Özel (private) registry ise önce giriş gerekir (herkese açık repo'da gerekmez):
+                      # echo "$DOCKERHUB_PAT" | docker login docker.io -u "$DOCKERHUB_USER" --password-stdin
+                      docker compose pull
+                      docker compose up -d --remove-orphans
+                      docker compose ps
+                      echo "Deploy OK"

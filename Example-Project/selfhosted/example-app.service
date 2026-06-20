@@ -1,0 +1,18 @@
+[Unit]
+Description=Example Project (.NET self-hosted)
+After=network.target
+
+[Service]
+WorkingDirectory=/var/www/example-app
+# 'which dotnet' farklıysa bu yolu güncelle (örn. /usr/share/dotnet/dotnet)
+ExecStart=/usr/bin/dotnet /var/www/example-app/Example.Web.dll
+Restart=always
+RestartSec=5
+KillSignal=SIGINT
+SyslogIdentifier=example-app
+Environment=ASPNETCORE_URLS=http://0.0.0.0:5000
+# Pipeline her deploy'da App__Version'ı buraya yazar:
+EnvironmentFile=-/var/www/example-app/app.env
+
+[Install]
+WantedBy=multi-user.target
